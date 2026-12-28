@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 import re
+import zipfile
+import tempfile
+import os
 from pathlib import Path
 import pandas as pd
 from openpyxl import Workbook
@@ -23,9 +26,46 @@ def number(v):
         except: return None
 HIS={'code':['کد ملی','كد ملي','کدملی','كدملی'],'drug':['کد دارو','كد دارو'],'sale':['قیمت فروش','قيمت فروش','قيمت فروش داروخانه'],'name':['نام دارو','نام کالا']}
 MDP={'row':['ردیف','رديف'],'code':['کد ژنریک','کد ژنريک'],'name':['عنوان','نام دارو','نام دارو/خدمت'],'form':['شکل','فرم','شکل دارویی'],'dose':['دوز','قدرت'],'subsidy':['یارانه ارزی','يارانه ارزي'],'org':['مبلغ سهم سازمان با احتساب یارانه ارزی','مبلغ سهم سازمان با احتساب يارانه ارزي'],'price':['قیمت','قيمت'],'total':['قیمت کل مورد در تعهد با احتساب یارانه ارزی','قیمت کل مورد درتعهد با احتساب یارانه ارزی','قيمت کل مورد درتعهد با احتساب يارانه ارزي'],'share':['سهم سازمان'],'date':['تاریخ اعمال','تاريخ اعمال']}
+def _repair_xlsx_styles(source):
+    """Repair malformed legacy Excel color values without changing source file."""
+    fd, target = tempfile.mkstemp(suffix='.xlsx')
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(source, 'r') as zin, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename == 'xl/styles.xml':
+                    xml = data.decode('utf-8')
+                    def fix_rgb(match):
+                        value = match.group(1).upper()
+                        if re.fullmatch(r'[0-9A-F]{8}', value):
+                            return 'rgb="' + value + '"'
+                        if re.fullmatch(r'[0-9A-F]{6}', value):
+                            return 'rgb="FF' + value + '"'
+                        return 'rgb="FF000000"'
+                    xml = re.sub(r'rgb="([^"]*)"', fix_rgb, xml)
+                    data = xml.encode('utf-8')
+                zout.writestr(item, data)
+        return target
+    except Exception:
+        try: os.remove(target)
+        except OSError: pass
+        raise
+
 def read_book(path):
-    eng='xlrd' if Path(path).suffix.lower()=='.xls' else 'openpyxl'
-    return pd.read_excel(path,sheet_name=None,header=None,dtype=object,engine=eng)
+    if Path(path).suffix.lower() == '.xls':
+        return pd.read_excel(path, sheet_name=None, header=None, dtype=object, engine='xlrd')
+    try:
+        return pd.read_excel(path, sheet_name=None, header=None, dtype=object, engine='openpyxl')
+    except (ValueError, KeyError) as exc:
+        if 'stylesheet' not in str(exc).lower() and 'color' not in str(exc).lower():
+            raise
+        repaired = _repair_xlsx_styles(path)
+        try:
+            return pd.read_excel(repaired, sheet_name=None, header=None, dtype=object, engine='openpyxl')
+        finally:
+            try: os.remove(repaired)
+            except OSError: pass
 def locate(path,fields,required,label):
     for sheet,df in read_book(path).items():
         for i in range(min(len(df),60)):
