@@ -35,7 +35,6 @@ jobs:
         run: >-
           python -m PyInstaller --noconfirm --clean --windowed
           --name HamgamSazOK
-          --add-data "fonts;fonts"
           main.py
       - name: Package application folder
         shell: pwsh
