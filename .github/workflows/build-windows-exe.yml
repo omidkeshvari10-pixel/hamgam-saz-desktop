@@ -1,3 +1,4 @@
+# The desktop build currently uses system fonts; no bundled fonts directory is required.
 name: Build Windows EXE
 
 on:
