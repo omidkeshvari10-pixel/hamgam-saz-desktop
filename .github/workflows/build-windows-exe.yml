@@ -1,0 +1,49 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**.py'
+      - 'requirements.txt'
+      - 'fonts/**'
+      - '.github/workflows/build-windows-exe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Validate Python files
+        run: python -m compileall -q main.py mdp_core.py
+      - name: Build Windows application
+        shell: cmd
+        run: >-
+          python -m PyInstaller --noconfirm --clean --windowed
+          --name HamgamSazOK
+          --add-data "fonts;fonts"
+          main.py
+      - name: Package application folder
+        shell: pwsh
+        run: Compress-Archive -Path dist/HamgamSazOK -DestinationPath HamgamSazOK-Windows.zip -Force
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HamgamSazOK-Windows
+          path: HamgamSazOK-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
